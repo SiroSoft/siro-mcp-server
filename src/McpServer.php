@@ -24,11 +24,14 @@ final class McpServer
     private const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
     /** @var list<string> */
     private const SUPPORTED_PROTOCOL_VERSIONS = [
+        '2025-11-25',
         '2025-06-18',
         '2025-03-26',
         '2024-11-05',
     ];
     private const SERVER_NAME = 'siro-mcp-server';
+    /** Maximum bytes of one JSON-RPC request line (1 MiB). */
+    private const MAX_REQUEST_BYTES = 1048576;
 
     /** @var array<string, ToolInterface> */
     private array $tools = [];
@@ -64,7 +67,17 @@ final class McpServer
      */
     public function run(): void
     {
-        while ($line = fgets(STDIN)) {
+        while (($line = fgets(STDIN, self::MAX_REQUEST_BYTES + 2)) !== false) {
+            // Overlong line: drain to the newline, then report one parse
+            // error instead of feeding truncated JSON to the decoder (S9).
+            if (!str_ends_with($line, "\n")) {
+                while (($chunk = fgets(STDIN, self::MAX_REQUEST_BYTES + 2)) !== false && !str_ends_with($chunk, "\n")) {
+                    // Drain.
+                }
+                $this->writeResponse($this->makeError(null, -32700, 'Parse error'));
+                continue;
+            }
+
             $line = trim($line);
             if ($line === '') {
                 continue;
@@ -123,7 +136,10 @@ final class McpServer
                 default => $this->makeError($id, -32601, "Method not found: {$method}"),
             };
         } catch (\Throwable $e) {
-            return $this->makeError($id, -32603, "Internal error: {$e->getMessage()}");
+            // Never leak internals (paths, SQL, stack traces) to the client
+            // (S9): generic text on the wire, detail on STDERR only.
+            fwrite(STDERR, 'MCP internal error: ' . $e->getMessage() . "\n");
+            return $this->makeError($id, -32603, 'Internal error');
         }
     }
 
@@ -189,8 +205,10 @@ final class McpServer
             return $this->makeError($id, -32602, "Unknown tool: {$name}");
         }
 
-        if (!is_array($arguments)) {
-            $arguments = [];
+        // tools/call arguments must be a JSON object (C6): a list or any
+        // other non-object form is rejected, not silently coerced to [].
+        if (!is_array($arguments) || ($arguments !== [] && array_is_list($arguments))) {
+            return $this->makeError($id, -32602, 'Invalid params: arguments must be an object');
         }
 
         /** @var array<string, mixed> $arguments */
@@ -212,7 +230,9 @@ final class McpServer
             $this->auditLogger?->finish($auditRun ?? [], 'completed', $result, true);
             return $this->makeToolResult($id, $result, false, $auditRun['id'] ?? null);
         } catch (\Throwable $e) {
-            $message = "Error: {$e->getMessage()}";
+            // Generic text on the wire (S9); detail goes to STDERR only.
+            fwrite(STDERR, "MCP tool '{$name}' failed: " . $e->getMessage() . "\n");
+            $message = 'Error: Tool execution failed.';
             $this->auditLogger?->finish($auditRun ?? [], 'failed', $message, true);
             return $this->makeToolResult($id, $message, true, $auditRun['id'] ?? null);
         }
@@ -278,6 +298,17 @@ final class McpServer
 
         if (!is_string($uri) || $uri === '') {
             return $this->makeError($id, -32602, 'URI is required');
+        }
+
+        // Resources that disclose secrets (siro://app/config) need the
+        // operator approval token, passed as an extra `approval_token`
+        // param on the resources/read request (S3).
+        $approvalPolicy = $this->approvalPolicy;
+        if ($approvalPolicy !== null && $approvalPolicy->requiresApprovalForResource($uri)) {
+            /** @var array<string, mixed> $params */
+            if (!$approvalPolicy->isApproved($params)) {
+                return $this->makeError($id, -32602, 'Approval required for this resource. Pass approval_token.');
+            }
         }
 
         foreach ($this->resourceHandlers as $uriPrefix => $handler) {

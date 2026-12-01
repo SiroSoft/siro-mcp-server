@@ -11,6 +11,8 @@ final class AuditLogger
 {
     private const MAX_TEXT_LENGTH = 16000;
     private const MAX_RECENT_RUNS = 50;
+    /** Maximum runs kept in the audit file; older entries are pruned on write. */
+    private const MAX_STORED_RUNS = 500;
 
     private string $logPath;
 
@@ -60,7 +62,29 @@ final class AuditLogger
             return false;
         }
 
-        return @file_put_contents($this->logPath, $encoded . PHP_EOL, FILE_APPEND | LOCK_EX) !== false;
+        $written = @file_put_contents($this->logPath, $encoded . PHP_EOL, FILE_APPEND | LOCK_EX) !== false;
+        if ($written) {
+            $this->prune();
+        }
+
+        return $written;
+    }
+
+    /**
+     * Keep the audit file bounded: retain only the newest MAX_STORED_RUNS
+     * entries so the log cannot grow without limit (or leak old secrets
+     * the redactor may have missed) while remaining readable via the
+     * siro://mcp/runs/* resource.
+     */
+    private function prune(): void
+    {
+        $lines = @file($this->logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($lines === false || count($lines) <= self::MAX_STORED_RUNS) {
+            return;
+        }
+
+        $kept = array_slice($lines, -self::MAX_STORED_RUNS);
+        @file_put_contents($this->logPath, implode(PHP_EOL, $kept) . PHP_EOL, LOCK_EX);
     }
 
     /**
@@ -98,21 +122,9 @@ final class AuditLogger
 
     private function redact(mixed $value): mixed
     {
-        if (is_array($value)) {
-            $redacted = [];
-            foreach ($value as $key => $item) {
-                $keyString = is_string($key) ? strtolower($key) : '';
-                $redacted[$key] = $this->isSensitiveKey($keyString) ? '[REDACTED]' : $this->redact($item);
-            }
-            return $redacted;
-        }
+        $redacted = SecretRedactor::redact($value);
 
-        if (!is_string($value)) {
-            return $value;
-        }
-
-        $value = preg_replace('/(?i)(password|token|secret|api[_-]?key)\s*([:=])\s*[^\s,;]+/', '$1$2[REDACTED]', $value) ?? $value;
-        return $this->truncate($value);
+        return is_string($redacted) ? $this->truncate($redacted) : $redacted;
     }
 
     /**
@@ -132,11 +144,7 @@ final class AuditLogger
 
     private function isSensitiveKey(string $key): bool
     {
-        return $key !== '' && (str_contains($key, 'password')
-            || str_contains($key, 'token')
-            || str_contains($key, 'secret')
-            || str_contains($key, 'api_key')
-            || str_contains($key, 'authorization'));
+        return SecretRedactor::isSensitiveKey($key);
     }
 
     private function truncate(string $value): string

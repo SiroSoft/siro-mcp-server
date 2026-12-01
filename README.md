@@ -3,7 +3,7 @@
 **Bridge your Siro PHP application with AI agents via the Model Context Protocol (MCP).**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![PHP](https://img.shields.io/badge/PHP-8.2+-777BB4?logo=php)](composer.json)
+[![PHP](https://img.shields.io/badge/PHP-8.4.1+-777BB4?logo=php)](composer.json)
 
 ---
 
@@ -16,7 +16,7 @@ The server runs over **stdio** and provides:
 - **Tools** — Actions the AI agent can invoke (scaffold code, run commands, read/write files)
 - **Resources** — Contextual data the AI agent can read (routes, models, debug traces, documentation)
 - **Context Analyzers** — Deep project understanding (model graphs, route graphs, architecture analysis)
-- **Security** — Path traversal protection, CLI command whitelist, sandboxed execution
+- **Security** — Path traversal protection, CLI command whitelist, operator approval for mutations
 
 ---
 
@@ -28,7 +28,7 @@ The server runs over **stdio** and provides:
 composer require sirosoft/mcp-server
 ```
 
-> Requires PHP 8.2+ and `sirosoft/core ^1.0.14`.
+> Requires PHP 8.4.1+ and `sirosoft/core ^1.0.14` (verified against core 1.6.2).
 
 ### 2. Start the Server
 
@@ -150,10 +150,13 @@ The server registers **9 tools** that AI agents can invoke:
 
 - **Path traversal protection**: All file operations are validated against the project root
 - **CLI whitelist**: Only pre-approved commands are executable
-- **Operator approval**: File writes, scaffolding, and destructive CLI commands require `SIRO_MCP_APPROVAL_TOKEN`
-- **Audit trail**: Every tool call gets a run ID and is recorded with secret redaction
+- **Operator approval**: File writes, scaffolding, `make:*` CLI commands, and state-changing/destructive CLI commands require `SIRO_MCP_APPROVAL_TOKEN`
+- **Audit trail**: Every tool call gets a run ID and is recorded with secret redaction (audit log retains the newest 500 runs)
 - **Destructive commands** (migrate, db:seed) require both approval and the explicit `--force` flag
 - **Blocked commands**: `tinker`, `shell`, `exec`, `eval`, `system`, `passthru`
+- **No sandbox**: CLI commands run as the server's OS user via `proc_open()` with a 300 s timeout. The whitelist limits *which* commands run, not what they can reach — do not expose the server to untrusted agents or networks
+- **Sensitive paths**: `.env*` files, `.git/`, and `vendor/` cannot be read or written through MCP tools
+- **Config resource**: `siro://app/config` requires the operator approval token, and its values are redacted by secret-name pattern, not by a fixed key list
 
 For the complete approval, audit, incident-response, and production topology
 runbook, see [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
@@ -268,7 +271,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **v0.1.x** — Initial release (tools + resources + context + security)
 - **v0.2.x** — Protocol enhancements, additional tools
 - **v0.3.x** — Audited approval-gated execution, run resources
-- **v0.4.x** — Full layered CRUD scaffolding, core 1.3 support
+- **v0.4.x** — Full layered CRUD scaffolding, core 1.6.2 support
 
 ---
 

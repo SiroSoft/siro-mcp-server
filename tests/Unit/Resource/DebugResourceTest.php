@@ -101,4 +101,39 @@ final class DebugResourceTest extends TestCase
         $this->assertNotNull($result);
         $this->assertStringContainsString('CRITICAL', $result['text']);
     }
+
+    public function test_read_latest_error_redacts_secrets(): void
+    {
+        $logDir = $this->basePath . '/storage/logs';
+        @mkdir($logDir, 0777, true);
+        file_put_contents(
+            $logDir . '/error.log',
+            "[2026-01-01] ERROR: upstream failed api_key=sk-live-abc123 token=tok-xyz\n[2026-01-01] ERROR: Authorization: Bearer bearer-secret-123\n"
+        );
+
+        $result = $this->resource->readResource('siro://debug/errors/latest');
+        $this->assertNotNull($result);
+        $this->assertStringNotContainsString('sk-live-abc123', $result['text']);
+        $this->assertStringNotContainsString('tok-xyz', $result['text']);
+        $this->assertStringNotContainsString('bearer-secret-123', $result['text']);
+        $this->assertStringContainsString('[REDACTED]', $result['text']);
+    }
+
+    public function test_read_latest_trace_redacts_secrets(): void
+    {
+        $traceDir = $this->basePath . '/storage/framework/traces';
+        @mkdir($traceDir, 0777, true);
+        file_put_contents($traceDir . '/trace-001.json', json_encode([
+            'method' => 'GET',
+            'path' => '/api/test?api_key=sk-trace-secret',
+            'status' => '500',
+            'duration' => 0.05,
+            'error' => ['message' => 'DB password=hunter2 failed', 'trace' => ''],
+        ]));
+
+        $result = $this->resource->readResource('siro://debug/traces/latest');
+        $this->assertNotNull($result);
+        $this->assertStringNotContainsString('sk-trace-secret', $result['text']);
+        $this->assertStringNotContainsString('hunter2', $result['text']);
+    }
 }

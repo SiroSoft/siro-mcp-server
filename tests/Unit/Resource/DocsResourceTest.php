@@ -49,10 +49,11 @@ final class DocsResourceTest extends TestCase
         $this->assertArrayHasKey('siro://docs/quickstart', $resources);
         $this->assertArrayHasKey('siro://docs/database', $resources);
         $this->assertArrayHasKey('siro://docs/model', $resources);
+        $this->assertArrayHasKey('siro://docs/migration', $resources);
         $this->assertArrayHasKey('siro://docs/cli', $resources);
         $this->assertArrayHasKey('siro://docs/route', $resources);
         $this->assertArrayHasKey('siro://docs/auth', $resources);
-        $this->assertCount(14, $resources);
+        $this->assertCount(15, $resources);
     }
 
     public function test_read_unknown_uri_returns_null(): void
@@ -79,7 +80,46 @@ final class DocsResourceTest extends TestCase
     {
         $result = $this->resource->readResource('siro://docs/model');
         $this->assertNotNull($result);
-        $this->assertStringContainsString('not available as a file', $result['text']);
+        $this->assertStringContainsString('Documentation file not found: DATABASE.md', $result['text']);
+    }
+
+    public function test_vendor_docs_take_precedence_over_project_docs(): void
+    {
+        file_put_contents($this->basePath . '/vendor/sirosoft/core/docs/DATABASE.md', '# Vendor Database Docs');
+        file_put_contents($this->basePath . '/docs/DATABASE.md', '# Project Database Docs');
+        $result = $this->resource->readResource('siro://docs/database');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('Vendor Database Docs', $result['text']);
+        $this->assertStringNotContainsString('Project Database Docs', $result['text']);
+    }
+
+    public function test_read_model_and_migration_map_to_database_docs(): void
+    {
+        file_put_contents($this->basePath . '/vendor/sirosoft/core/docs/DATABASE.md', '# Database Docs');
+        $model = $this->resource->readResource('siro://docs/model');
+        $migration = $this->resource->readResource('siro://docs/migration');
+        $this->assertNotNull($model);
+        $this->assertNotNull($migration);
+        $this->assertStringContainsString('Database Docs', $model['text']);
+        $this->assertStringContainsString('Database Docs', $migration['text']);
+    }
+
+    public function test_read_quickstart_from_core_onboarding(): void
+    {
+        file_put_contents($this->basePath . '/vendor/sirosoft/core/ONBOARDING.md', '# Core Onboarding');
+        $result = $this->resource->readResource('siro://docs/quickstart');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('Core Onboarding', $result['text']);
+    }
+
+    public function test_core_onboarding_beats_project_quickstart(): void
+    {
+        file_put_contents($this->basePath . '/vendor/sirosoft/core/ONBOARDING.md', '# Core Onboarding');
+        @mkdir($this->basePath . '/docs/guides', 0777, true);
+        file_put_contents($this->basePath . '/docs/guides/QUICKSTART.md', '# Project Quickstart');
+        $result = $this->resource->readResource('siro://docs/quickstart');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('Core Onboarding', $result['text']);
     }
 
     public function test_read_cli_from_docs(): void

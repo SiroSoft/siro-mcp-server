@@ -109,4 +109,85 @@ PHP);
         $routes = $this->graph->parse();
         $this->assertEquals('Closure', $routes[0]['handler']);
     }
+
+    public function test_parses_route_facade_calls(): void
+    {
+        file_put_contents($this->basePath . '/routes/api.php', <<<'PHP'
+<?php
+
+use Siro\Core\Route;
+
+Route::get('/users', [UserController::class, 'index']);
+Route::post('/users', [UserController::class, 'store']);
+Route::resource('posts', PostController::class);
+PHP);
+
+        $routes = $this->graph->parse();
+        $paths = array_column($routes, 'path');
+        $this->assertContains('/users', $paths);
+        $this->assertContains('/posts', $paths);
+        $this->assertContains('/posts/{id}', $paths);
+
+        // Resource routes are parsed before explicit ones.
+        $byPathMethod = [];
+        foreach ($routes as $route) {
+            $byPathMethod[$route['method'] . ' ' . $route['path']] = $route['handler'];
+        }
+        $this->assertSame('UserController::index', $byPathMethod['GET /users']);
+        $this->assertSame('UserController::store', $byPathMethod['POST /users']);
+        $this->assertSame('PostController::index', $byPathMethod['GET /posts']);
+    }
+
+    public function test_parses_attribute_routes_on_controllers(): void
+    {
+        @mkdir($this->basePath . '/app/Controllers', 0777, true);
+        file_put_contents($this->basePath . '/app/Controllers/UserController.php', <<<'PHP'
+<?php
+
+namespace App\Controllers;
+
+use Siro\Core\RouteAttribute as Route;
+
+final class UserController
+{
+    #[Route('/users', 'GET')]
+    public function index() {}
+
+    #[Route('/users', method: 'POST', middleware: ['auth'])]
+    public function store() {}
+
+    #[RouteAttribute('/users/{id}', ['GET', 'PUT'])]
+    public function show() {}
+}
+PHP);
+
+        $routes = $this->graph->parse();
+        $this->assertCount(4, $routes);
+        $this->assertSame('GET', $routes[0]['method']);
+        $this->assertSame('/users', $routes[0]['path']);
+        $this->assertSame('UserController::index', $routes[0]['handler']);
+        $this->assertSame('POST', $routes[1]['method']);
+        $this->assertSame(['auth'], $routes[1]['middleware']);
+        $this->assertSame('GET', $routes[2]['method']);
+        $this->assertSame('PUT', $routes[3]['method']);
+        $this->assertSame('UserController::show', $routes[2]['handler']);
+    }
+
+    public function test_parses_routes_from_all_route_files(): void
+    {
+        file_put_contents($this->basePath . '/routes/api.php', <<<'PHP'
+<?php
+$router->get('/api-health', 'HealthController@check');
+PHP);
+        file_put_contents($this->basePath . '/routes/web.php', <<<'PHP'
+<?php
+use Siro\Core\Route;
+Route::get('/home', [HomeController::class, 'index']);
+PHP);
+
+        $routes = $this->graph->parse();
+        $paths = array_column($routes, 'path');
+        $this->assertContains('/api-health', $paths);
+        $this->assertContains('/home', $paths);
+    }
 }

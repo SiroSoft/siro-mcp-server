@@ -15,6 +15,13 @@ final class PathValidator
 {
     private string $projectRoot;
 
+    /**
+     * Path segments that are never writable/readable through MCP tools,
+     * even though they sit inside the project root (S2): environment
+     * files, the git directory, and vendored dependencies.
+     */
+    private const DENIED_SEGMENTS = ['.git'];
+
     public function __construct(string $projectRoot)
     {
         $resolvedRoot = realpath($projectRoot);
@@ -37,6 +44,22 @@ final class PathValidator
         // Block path traversal patterns
         if (str_contains($userPath, '..')) {
             throw new \RuntimeException('Path traversal detected: ".." is not allowed');
+        }
+
+        // Sensitive paths inside the project root are off-limits (S2):
+        // environment files (.env, .env.local, …), anything under .git/,
+        // and anything under vendor/.
+        $segments = explode('/', $userPath);
+        foreach ($segments as $index => $segment) {
+            if (in_array($segment, self::DENIED_SEGMENTS, true)) {
+                throw new \RuntimeException("Access denied: '{$segment}' paths are not accessible via MCP");
+            }
+            if (str_starts_with($segment, '.env')) {
+                throw new \RuntimeException("Access denied: '.env' files are not accessible via MCP");
+            }
+            if ($index === 0 && $segment === 'vendor') {
+                throw new \RuntimeException("Access denied: 'vendor/' paths are not accessible via MCP");
+            }
         }
 
         // Resolve to absolute path

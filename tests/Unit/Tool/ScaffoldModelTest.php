@@ -111,4 +111,40 @@ final class ScaffoldModelTest extends TestCase
         $content = file_get_contents($this->basePath . '/app/Models/OrderItem.php');
         $this->assertStringContainsString('class OrderItem', $content ?: '');
     }
+
+    public function test_rejects_name_breaking_out_of_generated_php(): void
+    {
+        $result = $this->scaffold->execute(['name' => "Foo'; evil(); //"]);
+
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Invalid model name', $result);
+        $this->assertSame([], glob($this->basePath . '/app/Models/*.php') ?: []);
+    }
+
+    public function test_rejects_invalid_fillable_and_cast_type(): void
+    {
+        $result = $this->scaffold->execute([
+            'name' => 'Product',
+            'fillable' => ["name'; DROP TABLE users; --"],
+        ]);
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Invalid fillable column', $result);
+
+        $result = $this->scaffold->execute([
+            'name' => 'Product',
+            'casts' => ['price' => 'money'],
+        ]);
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Unknown cast type', $result);
+    }
+
+    public function test_rejects_unknown_relation_type(): void
+    {
+        $result = $this->scaffold->execute([
+            'name' => 'Product',
+            'relations' => [['type' => 'morphsTo', 'target' => 'Image']],
+        ]);
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Unknown relation type', $result);
+    }
 }

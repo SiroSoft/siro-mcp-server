@@ -6,6 +6,7 @@ namespace SiroSoft\McpServer\Resource;
 
 use SiroSoft\McpServer\Context\RouteGraph;
 use SiroSoft\McpServer\Context\ProjectAnalyzer;
+use SiroSoft\McpServer\Security\SecretRedactor;
 
 /**
  * siro://app/* resources — live project data.
@@ -313,14 +314,12 @@ final class AppResource implements ResourceInterface
             $content = file_get_contents($file);
             $text .= "--- {$name} ---\n";
             if ($content !== false) {
-                $sensitiveKeys = ['JWT_SECRET', 'APP_KEY', 'DB_PASSWORD', 'DB_USERNAME', 'MAIL_PASSWORD', 'REDIS_PASSWORD'];
-                $redacted = preg_replace(
-                    '/([\'"]?(?:' . implode('|', array_map('preg_quote', $sensitiveKeys)) . ')[\'"]?\s*=>\s*)[\'"][^\'"]*[\'"]/i',
-                    '$1\'[REDACTED]\'',
-                    $content
-                );
+                // Generic secret-pattern redaction (S3): any value stored
+                // under a secret-looking key is redacted, not just the six
+                // keys the old allowlist knew about.
+                $redacted = SecretRedactor::redactCode($content);
                 // Only show first 30 lines of config
-                $lines = explode("\n", is_string($redacted) ? $redacted : $content);
+                $lines = explode("\n", $redacted);
                 $lines = array_slice($lines, 0, 30);
                 $text .= implode("\n", $lines) . "\n\n";
             }

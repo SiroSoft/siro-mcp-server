@@ -1,5 +1,43 @@
 # Changelog — siro-mcp-server
 
+## [Unreleased]
+
+### Fixed
+- `scaffold_migration` emits `$table->bigint()` / `$table->datetime()` — the
+  previously generated `bigInteger()` / `dateTime()` do not exist on core
+  1.6.2's `Blueprint` and fatalled generated migrations (C1).
+- Approval bypass via `execute_cli make:*`: all 20 file-generating `make:*`
+  commands now require the operator approval token, like the native
+  `scaffold_*` tools (S1).
+- `read_documentation quickstart` and `siro://docs/quickstart` now resolve
+  to core's root `ONBOARDING.md` (the old `docs/guides/QUICKSTART.md` never
+  existed) (C2).
+- `DocsResource` prefers `vendor/sirosoft/core/docs` and falls back to
+  project `docs/`; `model` / `migration` / `queue` / `deployment` now map
+  to real files, and `siro://docs/migration` is listed (C3).
+- `siro://app/config` redacts secrets by secret-name pattern instead of a
+  6-key allowlist, and now requires the approval token to read (S3).
+- Debug traces and error logs are secret-redacted like audit records (S4).
+- `config:clear` / `env:cache` are no longer classified read-only and
+  require approval (S7).
+- Scaffold inputs are validated (identifier regex, allowlisted column/cast/
+  relation types, foreign-key actions) before interpolation into generated
+  PHP; `ScaffoldModel` validates its destination before `mkdir` (S8, S11).
+- `.env*` files, `.git/`, and `vendor/` are denied by `PathValidator` (S2).
+- Internal errors return generic text on the wire (details to STDERR only);
+  stdio lines are capped at 1 MiB; non-object `tools/call` arguments are
+  rejected with `-32602`; protocol `2025-11-25` is accepted (C6, S9).
+- Audit log is pruned to the newest 500 runs (S10).
+- `RouteGraph` also parses `Route::` facade calls and `#[Route]` /
+  `#[RouteAttribute]` controller attributes, across all `routes/*.php` (C5).
+- `execute_cli` no longer claims "sandboxed execution" (S6); README and
+  `docs/OPERATIONS.md` document the real approval workflow, including
+  `make:*` approval.
+
+### Dependencies
+- PHP floor raised to `>=8.4.1` (matches core 1.6.2); `composer.lock`
+  refreshed from core v1.3.0 to **v1.6.2**; README core support 1.3 → 1.6.2 (C4).
+
 ## [0.4.2] - 2026-10-07
 
 ### Fixed

@@ -22,14 +22,20 @@ final class ScaffoldMigration implements ToolInterface
         'string'   => "\$table->string('{name}')",
         'text'     => "\$table->text('{name}')",
         'integer'  => "\$table->integer('{name}')",
-        'bigint'   => "\$table->bigInteger('{name}')",
+        'bigint'   => "\$table->bigint('{name}')",
         'float'    => "\$table->float('{name}')",
         'boolean'  => "\$table->boolean('{name}')",
         'date'     => "\$table->date('{name}')",
-        'datetime' => "\$table->dateTime('{name}')",
+        'datetime' => "\$table->datetime('{name}')",
         'json'     => "\$table->json('{name}')",
         'decimal'  => "\$table->decimal('{name}', {precision}, {scale})",
     ];
+
+    /** @var list<string> Allowed ON DELETE / ON UPDATE actions for foreign keys. */
+    private const FOREIGN_KEY_ACTIONS = ['cascade', 'set null', 'restrict', 'no action'];
+
+    /** Identifier regex: [A-Za-z_][A-Za-z0-9_]* — enforced before any value is interpolated into generated PHP. */
+    private const IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*$/';
 
     public function __construct(string $basePath)
     {
@@ -127,9 +133,24 @@ final class ScaffoldMigration implements ToolInterface
         if (!is_string($table) || trim($table) === '') {
             return 'Error: table parameter is required.';
         }
+        if (!preg_match(self::IDENTIFIER_PATTERN, $table)) {
+            return "Error: Invalid table name '{$table}'. Use letters, digits and underscores, starting with a letter or underscore.";
+        }
+
+        $validationError = $this->validateColumns($columns, $foreignKeys);
+        if ($validationError !== null) {
+            return $validationError;
+        }
 
         $filename = date('Y_m_d_His') . '_' . $this->sanitizeName($name) . '.php';
         $path = $this->basePath . '/database/migrations/' . $filename;
+
+        // Validate the destination before creating any directory (S11).
+        try {
+            $this->pathValidator->resolve('database/migrations/' . $filename);
+        } catch (\RuntimeException $e) {
+            return "Error: {$e->getMessage()}";
+        }
 
         if (!is_dir(dirname($path))) {
             @mkdir(dirname($path), 0775, true);
@@ -137,18 +158,53 @@ final class ScaffoldMigration implements ToolInterface
 
         $content = $this->generateMigration($name, $table, $action, $columns, $foreignKeys, $timestamps, $softDeletes);
 
-        try {
-            $this->pathValidator->resolve('database/migrations/' . $filename);
-        } catch (\RuntimeException $e) {
-            return "Error: {$e->getMessage()}";
-        }
-
         $bytesWritten = @file_put_contents($path, $content);
         if ($bytesWritten === false) {
             return "Error: Failed to write migration file.";
         }
 
         return "OK: Generated database/migrations/{$filename} ({$bytesWritten} bytes)";
+    }
+
+    /**
+     * Validate every value that will be interpolated into generated PHP:
+     * column/table identifiers must match the identifier regex and column
+     * types must be allowlisted; foreign-key identifiers and actions too.
+     *
+     * @param array<int, array{name?: string, type?: string, nullable?: bool, default?: string|null, unique?: bool, precision?: int, scale?: int}> $columns
+     * @param array<int, array{column?: string, references?: string, on?: string, onDelete?: string}> $foreignKeys
+     */
+    private function validateColumns(array $columns, array $foreignKeys): ?string
+    {
+        foreach ($columns as $col) {
+            $colName = $col['name'] ?? '';
+            $type = $col['type'] ?? 'string';
+
+            if ($colName !== '' && !preg_match(self::IDENTIFIER_PATTERN, $colName)) {
+                return "Error: Invalid column name '{$colName}'. Use letters, digits and underscores, starting with a letter or underscore.";
+            }
+            if (!isset(self::COLUMN_TYPES[$type])) {
+                return "Error: Unknown column type '{$type}'. Allowed: " . implode(', ', array_keys(self::COLUMN_TYPES)) . '.';
+            }
+            $default = $col['default'] ?? null;
+            if ($default !== null && str_contains($default, "'")) {
+                return 'Error: Column default value must not contain a single quote.';
+            }
+        }
+
+        foreach ($foreignKeys as $fk) {
+            foreach (['column' => $fk['column'] ?? '', 'references' => $fk['references'] ?? 'id', 'on' => $fk['on'] ?? ''] as $field => $value) {
+                if ($value !== '' && !preg_match(self::IDENTIFIER_PATTERN, $value)) {
+                    return "Error: Invalid foreign key {$field} '{$value}'. Use letters, digits and underscores, starting with a letter or underscore.";
+                }
+            }
+            $onDelete = strtolower($fk['onDelete'] ?? 'cascade');
+            if (!in_array($onDelete, self::FOREIGN_KEY_ACTIONS, true)) {
+                return "Error: Invalid onDelete action '{$onDelete}'. Allowed: " . implode(', ', self::FOREIGN_KEY_ACTIONS) . '.';
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -301,7 +357,7 @@ PHP;
             $line .= '->unique()';
         }
 
-        return $line;
+        return $line . ';';
     }
 
     /**

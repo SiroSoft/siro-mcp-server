@@ -124,4 +124,30 @@ PHP);
         $this->assertNotNull($result);
         $this->assertStringContainsString('OpenAPI', $result['text']);
     }
+
+    public function test_read_config_redacts_secrets_by_pattern(): void
+    {
+        @mkdir($this->basePath . '/config', 0777, true);
+        file_put_contents($this->basePath . '/config/services.php', <<<'PHP'
+<?php
+return [
+    'stripe' => ['secret' => 'sk_live_abc123', 'key' => 'pk_live_xyz'],
+    'openai' => ['api_key' => env('OPENAI_API_KEY', 'sk-default-secret')],
+    'aws' => ['secret' => env('AWS_SECRET_ACCESS_KEY')],
+    'app' => ['name' => 'demo', 'debug' => false],
+];
+PHP);
+
+        $result = $this->resource->readResource('siro://app/config');
+        $this->assertNotNull($result);
+        $text = $result['text'];
+        // S3: secrets under ANY secret-looking key are redacted — not just
+        // the six keys the old allowlist knew about.
+        $this->assertStringNotContainsString('sk_live_abc123', $text);
+        $this->assertStringNotContainsString('sk-default-secret', $text);
+        $this->assertStringNotContainsString('pk_live_xyz', $text);
+        $this->assertStringContainsString('[REDACTED]', $text);
+        // Non-secret values survive.
+        $this->assertStringContainsString('demo', $text);
+    }
 }

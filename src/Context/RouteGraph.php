@@ -22,24 +22,38 @@ final class RouteGraph
     }
 
     /**
-     * Parse routes from api.php and extract structured route definitions.
+     * Parse routes from routes/*.php and extract structured route definitions.
+     *
+     * Sources, in order:
+     *  1. `$router->get/post/…` and `$router->resource(…)` calls (legacy style).
+     *  2. `Route::get/post/…` and `Route::resource(…)` facade calls
+     *     (Siro\Core\Route, the current style).
+     *  3. `#[Route('/path', method: 'GET')]` / `#[RouteAttribute(…)]`
+     *     attributes on controller methods (Siro\Core\RouteAttribute).
      *
      * @return array<int, array{method: string, path: string, handler: string, middleware: array<int, string>}>
      */
     public function parse(): array
     {
-        $routeFile = $this->basePath . '/routes/api.php';
-        if (!file_exists($routeFile)) {
-            return [];
-        }
-
-        $content = file_get_contents($routeFile);
-        if ($content === false) {
-            return [];
-        }
-
         $this->routes = [];
 
+        $routeFiles = glob($this->basePath . '/routes/*.php');
+        if ($routeFiles !== false) {
+            foreach ($routeFiles as $routeFile) {
+                $content = file_get_contents($routeFile);
+                if ($content !== false) {
+                    $this->parseRouteFile($content);
+                }
+            }
+        }
+
+        $this->parseControllerAttributes();
+
+        return $this->routes;
+    }
+
+    private function parseRouteFile(string $content): void
+    {
         // Parse group prefix
         $groupPrefix = '';
         if (preg_match('/\$router->group\(\s*[\'\"]([^\'\"]+)[\'\"]/', $content, $gm)) {
@@ -47,7 +61,8 @@ final class RouteGraph
         }
 
         // Parse resource routes: $router->resource('products', Controller::class, [...])
-        $resourcePattern = '/\$router->resource\(\s*[\'\"]([^\'\"]+)[\'\"]\s*,\s*([^,\s\)]+)[^\)]*\)/';
+        // and Route::resource('products', Controller::class, [...])
+        $resourcePattern = '/(?:\$router->|Route::)resource\(\s*[\'\"]([^\'\"]+)[\'\"]\s*,\s*([^,\s\)]+)[^\)]*\)/';
         preg_match_all($resourcePattern, $content, $matches, PREG_SET_ORDER);
         foreach ($matches as $match) {
             $name = $match[1];
@@ -61,8 +76,8 @@ final class RouteGraph
             $this->routes[] = ['method' => 'DELETE', 'path' => "{$groupPrefix}/{$name}/{id}", 'handler' => "{$handler}::delete", 'middleware' => []];
         }
 
-        // Parse explicit routes: $router->get(...), $router->post(...)
-        $explicitPattern = '/\$router->(get|post|put|patch|delete)\(\s*[\'\"]([^\'\"]+)[\'\"]\s*,\s*([^,]+?)\s*\)/';
+        // Parse explicit routes: $router->get(...) / Route::get(...)
+        $explicitPattern = '/(?:\$router->|Route::)(get|post|put|patch|delete)\(\s*[\'\"]([^\'\"]+)[\'\"]\s*,\s*(\[.*?\]|[^,\)]+?)\s*\)/';
         preg_match_all($explicitPattern, $content, $matches, PREG_SET_ORDER);
         foreach ($matches as $match) {
             $method = strtoupper($match[1]);
@@ -80,8 +95,88 @@ final class RouteGraph
                 'middleware' => [],
             ];
         }
+    }
 
-        return $this->routes;
+    /**
+     * Scan app/Controllers for #[Route(...)] / #[RouteAttribute(...)]
+     * attributes on methods (Siro\Core\RouteAttribute).
+     */
+    private function parseControllerAttributes(): void
+    {
+        $controllersDir = $this->basePath . '/app/Controllers';
+        if (!is_dir($controllersDir)) {
+            return;
+        }
+
+        $files = glob($controllersDir . '/*.php');
+        if ($files === false) {
+            return;
+        }
+
+        foreach ($files as $file) {
+            $content = file_get_contents($file);
+            if ($content === false) {
+                continue;
+            }
+
+            $controller = pathinfo($file, PATHINFO_FILENAME);
+
+            // #[Route('/path', 'GET')] / #[Route('/path', method: 'POST', middleware: ['auth'])]
+            // and the long form #[RouteAttribute(...)]. The attribute is
+            // followed by the method declaration it decorates.
+            $pattern = '/#\[(?:Route|RouteAttribute)\(\s*[\'"]([^\'"]+)[\'"]\s*(?:,\s*(?:method\s*:\s*)?([\'"]?[A-Za-z]+[\'"]?|\[[^\]]*\]))?[^\)]*\)\s*\]\s*(?:public\s+function\s+(\w+)|function\s+(\w+))/';
+            preg_match_all($pattern, $content, $matches, PREG_SET_ORDER);
+            foreach ($matches as $match) {
+                $path = $match[1];
+                $methodArg = $match[2] ?? '';
+                $methodName = ($match[3] ?? '') !== '' ? $match[3] : ($match[4] ?? '');
+
+                $methods = $this->parseAttributeMethods($methodArg);
+                $middleware = $this->parseAttributeMiddleware($match[0]);
+
+                foreach ($methods as $httpMethod) {
+                    $this->routes[] = [
+                        'method' => $httpMethod,
+                        'path' => $path,
+                        'handler' => "{$controller}::{$methodName}",
+                        'middleware' => $middleware,
+                    ];
+                }
+            }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function parseAttributeMethods(string $methodArg): array
+    {
+        $methodArg = trim($methodArg);
+        if ($methodArg === '') {
+            return ['GET'];
+        }
+
+        // ['GET', 'POST'] array form.
+        if (str_starts_with($methodArg, '[')) {
+            preg_match_all('/[\'"]([A-Za-z]+)[\'"]/', $methodArg, $m);
+            $methods = array_map('strtoupper', $m[1]);
+            return $methods !== [] ? $methods : ['GET'];
+        }
+
+        return [strtoupper(trim($methodArg, '\'"'))];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function parseAttributeMiddleware(string $attributeText): array
+    {
+        if (!preg_match('/middleware\s*:\s*\[([^\]]*)\]/', $attributeText, $m)) {
+            return [];
+        }
+
+        preg_match_all('/[\'"]([^\'"]+)[\'"]/', $m[1], $items);
+        return $items[1];
     }
 
     private function resolveHandler(string $handlerExpr): string
@@ -90,7 +185,9 @@ final class RouteGraph
 
         // [Controller::class, 'method']
         if (preg_match('/\[([^,\]]+)\s*,\s*[\'\"]([^\'\"]+)[\'\"]\s*\]/', $handlerExpr, $m)) {
-            return trim($m[1]) . '::' . $m[2];
+            $class = trim($m[1]);
+            $class = preg_replace('/::class$/', '', $class) ?? $class;
+            return $class . '::' . $m[2];
         }
 
         // Closure - mark as Closure

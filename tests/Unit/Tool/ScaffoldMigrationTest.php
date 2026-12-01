@@ -102,4 +102,77 @@ final class ScaffoldMigrationTest extends TestCase
         $content = file_get_contents($files[0]);
         $this->assertStringContainsString("Schema::dropIfExists('users')", $content ?: '');
     }
+
+    public function test_generates_bigint_and_datetime_columns_with_real_blueprint_methods(): void
+    {
+        $result = $this->scaffold->execute([
+            'name' => 'create_orders_table',
+            'table' => 'orders',
+            'action' => 'create',
+            'columns' => [
+                ['name' => 'user_id', 'type' => 'bigint'],
+                ['name' => 'placed_at', 'type' => 'datetime'],
+            ],
+            'timestamps' => false,
+        ]);
+
+        $this->assertStringContainsString('OK', $result);
+
+        $files = glob($this->basePath . '/database/migrations/*.php');
+        $this->assertNotEmpty($files);
+
+        $content = file_get_contents($files[0]) ?: '';
+        // C1: core 1.6.2 Blueprint defines bigint()/datetime() — bigInteger/
+        // dateTime do not exist and would fatal the generated migration.
+        $this->assertStringContainsString("->bigint('user_id');", $content);
+        $this->assertStringContainsString("->datetime('placed_at');", $content);
+        $this->assertStringNotContainsString('bigInteger', $content);
+        $this->assertStringNotContainsString('dateTime', $content);
+        // Every generated column line must be a complete statement.
+        $this->assertStringNotContainsString(")\n            \$table", $content);
+    }
+
+    public function test_rejects_invalid_column_name(): void
+    {
+        $result = $this->scaffold->execute([
+            'name' => 'create_evil_table',
+            'table' => 'evil',
+            'action' => 'create',
+            'columns' => [
+                ['name' => "x'); phpinfo(); //", 'type' => 'string'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Invalid column name', $result);
+        $this->assertSame([], glob($this->basePath . '/database/migrations/*.php') ?: []);
+    }
+
+    public function test_rejects_unknown_column_type(): void
+    {
+        $result = $this->scaffold->execute([
+            'name' => 'create_evil_table',
+            'table' => 'evil',
+            'action' => 'create',
+            'columns' => [
+                ['name' => 'x', 'type' => 'uuid'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Unknown column type', $result);
+    }
+
+    public function test_rejects_invalid_table_name(): void
+    {
+        $result = $this->scaffold->execute([
+            'name' => 'create_evil_table',
+            'table' => "users'); evil(); //",
+            'action' => 'create',
+            'columns' => [],
+        ]);
+
+        $this->assertStringContainsString('Error', $result);
+        $this->assertStringContainsString('Invalid table name', $result);
+    }
 }
