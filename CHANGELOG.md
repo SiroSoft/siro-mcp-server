@@ -1,6 +1,6 @@
 # Changelog — siro-mcp-server
 
-## [Unreleased]
+## [0.4.3] - 2026-12-03
 
 ### Fixed
 - `scaffold_migration` emits `$table->bigint()` / `$table->datetime()` — the
