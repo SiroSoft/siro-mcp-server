@@ -190,6 +190,125 @@ final class McpServerTest extends TestCase
         $this->assertNotEmpty($result['result']['_meta']['runId']);
     }
 
+    public function test_denies_make_model_without_operator_approval(): void
+    {
+        putenv('SIRO_MCP_APPROVAL_TOKEN=test-token');
+        $basePath = sys_get_temp_dir() . '/mcp-server-' . uniqid();
+        @mkdir($basePath, 0777, true);
+        $logger = new AuditLogger($basePath);
+        $server = new McpServer($logger, new ApprovalPolicy());
+        $server->registerTool(new \SiroSoft\McpServer\Tool\ExecuteCli($basePath));
+
+        // S1: execute_cli make:model without a token must be denied — the
+        // command must not run (no siro script exists here, so any
+        // execution attempt would fail differently).
+        $result = $this->invokeRequestOn($server, [
+            'jsonrpc' => '2.0',
+            'id' => 20,
+            'method' => 'tools/call',
+            'params' => ['name' => 'execute_cli', 'arguments' => ['command' => 'make:model Foo']],
+        ]);
+
+        putenv('SIRO_MCP_APPROVAL_TOKEN');
+        $this->assertNotNull($result);
+        $this->assertTrue($result['result']['isError']);
+        $this->assertStringContainsString('Approval required', $result['result']['content'][0]['text']);
+        $this->assertStringNotContainsString('not found', $result['result']['content'][0]['text']);
+        $runs = $logger->recent();
+        $this->assertCount(1, $runs);
+        $this->assertSame('denied', $runs[0]['status']);
+    }
+
+    public function test_rejects_list_form_tools_call_arguments(): void
+    {
+        $server = new McpServer();
+        $server->registerTool(new class implements \SiroSoft\McpServer\Tool\ToolInterface {
+            public function getName(): string { return 'test_tool'; }
+            public function getDescription(): string { return 'A test tool'; }
+            public function getInputSchema(): array { return ['type' => 'object', 'properties' => []]; }
+            public function execute(array $arguments): string { return 'executed'; }
+        });
+
+        $result = $this->invokeRequestOn($server, [
+            'jsonrpc' => '2.0',
+            'id' => 21,
+            'method' => 'tools/call',
+            'params' => ['name' => 'test_tool', 'arguments' => ['not', 'an', 'object']],
+        ]);
+
+        $this->assertNotNull($result);
+        $this->assertArrayHasKey('error', $result);
+        $this->assertEquals(-32602, $result['error']['code']);
+    }
+
+    public function test_accepts_protocol_version_2025_11_25(): void
+    {
+        $result = $this->invokeRequest([
+            'jsonrpc' => '2.0',
+            'id' => 22,
+            'method' => 'initialize',
+            'params' => ['protocolVersion' => '2025-11-25'],
+        ]);
+
+        $this->assertNotNull($result);
+        $this->assertArrayHasKey('result', $result);
+        $this->assertEquals('2025-11-25', $result['result']['protocolVersion']);
+    }
+
+    public function test_config_resource_requires_approval(): void
+    {
+        putenv('SIRO_MCP_APPROVAL_TOKEN=test-token');
+        $basePath = sys_get_temp_dir() . '/mcp-server-' . uniqid();
+        @mkdir($basePath . '/config', 0777, true);
+        file_put_contents($basePath . '/config/app.php', "<?php\nreturn ['name' => 'demo'];\n");
+        $server = new McpServer(null, new ApprovalPolicy());
+        $server->registerResource(new \SiroSoft\McpServer\Resource\AppResource($basePath));
+
+        $denied = $this->invokeRequestOn($server, [
+            'jsonrpc' => '2.0',
+            'id' => 23,
+            'method' => 'resources/read',
+            'params' => ['uri' => 'siro://app/config'],
+        ]);
+        $this->assertNotNull($denied);
+        $this->assertArrayHasKey('error', $denied);
+        $this->assertEquals(-32602, $denied['error']['code']);
+
+        $allowed = $this->invokeRequestOn($server, [
+            'jsonrpc' => '2.0',
+            'id' => 24,
+            'method' => 'resources/read',
+            'params' => ['uri' => 'siro://app/config', 'approval_token' => 'test-token'],
+        ]);
+        putenv('SIRO_MCP_APPROVAL_TOKEN');
+        $this->assertNotNull($allowed);
+        $this->assertArrayHasKey('result', $allowed);
+        $this->assertStringContainsString('demo', $allowed['result']['contents'][0]['text']);
+    }
+
+    public function test_internal_error_message_is_generic(): void
+    {
+        $server = new McpServer();
+        $server->registerTool(new class implements \SiroSoft\McpServer\Tool\ToolInterface {
+            public function getName(): string { return 'boom_tool'; }
+            public function getDescription(): string { return 'Always throws'; }
+            public function getInputSchema(): array { return ['type' => 'object', 'properties' => []]; }
+            public function execute(array $arguments): string { throw new \RuntimeException('/var/secret/path exploded'); }
+        });
+
+        $result = $this->invokeRequestOn($server, [
+            'jsonrpc' => '2.0',
+            'id' => 25,
+            'method' => 'tools/call',
+            'params' => ['name' => 'boom_tool', 'arguments' => []],
+        ]);
+
+        $this->assertNotNull($result);
+        $this->assertTrue($result['result']['isError']);
+        $this->assertStringNotContainsString('/var/secret/path', $result['result']['content'][0]['text']);
+        $this->assertStringContainsString('Tool execution failed', $result['result']['content'][0]['text']);
+    }
+
     public function test_approved_mutation_is_audited(): void
     {
         putenv('SIRO_MCP_APPROVAL_TOKEN=test-token');

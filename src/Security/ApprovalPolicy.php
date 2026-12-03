@@ -21,6 +21,23 @@ final class ApprovalPolicy
         'scaffold_resource' => true,
     ];
 
+    /** @var list<string> CLI commands that mutate state and need approval. */
+    private const APPROVAL_CLI_COMMANDS = [
+        'migrate',
+        'migrate:fresh',
+        'migrate:rollback',
+        'db:seed',
+        // State-changing, not read-only (S7): config:clear drops the cached
+        // config, env:cache rewrites the cached environment.
+        'config:clear',
+        'env:cache',
+    ];
+
+    /** @var list<string> Resource URIs that disclose secrets and need approval. */
+    private const APPROVAL_RESOURCES = [
+        'siro://app/config',
+    ];
+
     /** @param array<string, mixed> $arguments */
     public function requiresApproval(string $toolName, array $arguments = []): bool
     {
@@ -38,7 +55,24 @@ final class ApprovalPolicy
         }
 
         $name = preg_split('/\s+/', trim($command))[0] ?? '';
-        return in_array($name, ['migrate', 'migrate:fresh', 'migrate:rollback', 'db:seed'], true);
+
+        // Every make:* command generates files — same approval bar as the
+        // native scaffold_* tools (S1). A prefix match covers all 20
+        // whitelisted make:* commands, present and future.
+        if (str_starts_with($name, 'make:')) {
+            return true;
+        }
+
+        return in_array($name, self::APPROVAL_CLI_COMMANDS, true);
+    }
+
+    /**
+     * True when reading a resource discloses secrets and needs operator
+     * approval (currently only siro://app/config).
+     */
+    public function requiresApprovalForResource(string $uri): bool
+    {
+        return in_array($uri, self::APPROVAL_RESOURCES, true);
     }
 
     /** @param array<string, mixed> $arguments */
@@ -84,7 +118,7 @@ final class ApprovalPolicy
 
         $properties['approval_token'] = [
             'type' => 'string',
-            'description' => 'Operator approval token. Required for file changes, scaffolding, and destructive CLI commands.',
+            'description' => 'Operator approval token. Required for file changes, scaffolding, make:* and state-changing CLI commands.',
         ];
         $schema['properties'] = $properties;
 

@@ -35,6 +35,18 @@ final class ReadDocumentation implements ToolInterface
         'logger' => 'LOGGER.md',
     ];
 
+    /**
+     * Topics served from the core package root instead of docs/:
+     * topic => filename relative to the core package root.
+     * Core 1.6.2 ships its quick start as root ONBOARDING.md; there is no
+     * docs/guides/QUICKSTART.md at any core version (C2).
+     *
+     * @var array<string, string>
+     */
+    private const CORE_ROOT_DOCS = [
+        'quickstart' => 'ONBOARDING.md',
+    ];
+
     /** @var array<string, string> */
     private const DOC_TOPIC_MAP = [
         'quickstart' => 'SiroPHP Quick Start Guide',
@@ -103,6 +115,26 @@ final class ReadDocumentation implements ToolInterface
         $docFile = self::DOC_MAP[$topic];
         $topicTitle = self::DOC_TOPIC_MAP[$topic] ?? $topic;
 
+        // Topics served from the core package root (e.g. quickstart from
+        // ONBOARDING.md): try the core root, then the project root, then
+        // the legacy project guide location.
+        if (isset(self::CORE_ROOT_DOCS[$topic])) {
+            $rootFile = self::CORE_ROOT_DOCS[$topic];
+            foreach ([
+                $this->basePath . '/vendor/sirosoft/core/' . $rootFile,
+                $this->basePath . '/' . $rootFile,
+                $this->basePath . '/docs/guides/QUICKSTART.md',
+                $this->coreDocsPath . '/guides/QUICKSTART.md',
+            ] as $candidate) {
+                $content = file_exists($candidate) ? file_get_contents($candidate) : false;
+                if ($content !== false) {
+                    return "# {$topicTitle}\n\n" . $this->truncate($content);
+                }
+            }
+
+            return "# {$topicTitle}\n\nDocumentation file not found. Ensure `sirosoft/core` is installed.";
+        }
+
         // DOC_MAP values may carry a `#section` fragment (e.g. DATABASE.md#model-orm).
         // Strip it for file lookup — the section is extracted after reading.
         $fileName = str_contains($docFile, '#') ? (string) explode('#', $docFile)[0] : $docFile;
@@ -142,6 +174,14 @@ final class ReadDocumentation implements ToolInterface
         }
 
         // Truncate very large docs to first 200 lines
+        return "# {$topicTitle}\n\n" . $this->truncate($content);
+    }
+
+    /**
+     * Truncate very large docs to the first 200 lines.
+     */
+    private function truncate(string $content): string
+    {
         $lines = explode("\n", $content);
         if (count($lines) > 200) {
             $lines = array_slice($lines, 0, 200);
@@ -149,7 +189,7 @@ final class ReadDocumentation implements ToolInterface
             $content = implode("\n", $lines);
         }
 
-        return "# {$topicTitle}\n\n" . $content;
+        return $content;
     }
 
     /**

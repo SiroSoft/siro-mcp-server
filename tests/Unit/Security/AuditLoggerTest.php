@@ -35,6 +35,22 @@ final class AuditLoggerTest extends TestCase
         $this->assertSame('completed', $record['status']);
     }
 
+    public function test_audit_file_is_pruned_to_newest_runs(): void
+    {
+        $logger = new AuditLogger($this->basePath);
+        for ($i = 0; $i < 505; $i++) {
+            $run = $logger->start('route:list', $i, []);
+            $this->assertTrue($logger->finish($run, 'completed', "run {$i}", true));
+        }
+
+        $logPath = $this->basePath . '/storage/framework/mcp/runs.jsonl';
+        $lines = file($logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $this->assertNotFalse($lines);
+        $this->assertCount(500, $lines);
+        $this->assertStringContainsString('run 504', $lines[499]);
+        $this->assertStringNotContainsString('run 0', $lines[0]);
+    }
+
     private function removeDirectory(string $directory): void
     {
         if (!is_dir($directory)) {

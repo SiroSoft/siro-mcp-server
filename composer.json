@@ -4,7 +4,7 @@
     "type": "library",
     "license": "MIT",
     "require": {
-        "php": ">=8.2",
+        "php": ">=8.4.1",
         "ext-json": "*",
         "sirosoft/core": "^1.0.14"
     },

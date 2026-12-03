@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace SiroSoft\McpServer\Tool;
 
 /**
- * execute_cli — Run safe Siro CLI commands via sandbox whitelist.
+ * execute_cli — Run Siro CLI commands via a name whitelist.
+ *
+ * Commands run as the server's OS user via proc_open() with a 300 s
+ * timeout: this is a whitelist, not a sandbox — there is no chroot,
+ * filesystem or network isolation. File-generating (make:*) and
+ * state-changing commands additionally require operator approval (see
+ * ApprovalPolicy); only the read-only set below runs without a token.
  *
  * @package SiroSoft\McpServer\Tool
  */
@@ -25,10 +31,13 @@ final class ExecuteCli implements ToolInterface
         'db:show'       => 'Show table data or schema',
         'rate:status'   => 'Rate limit status',
         'trace:list'    => 'List recent traces',
-        'config:clear'  => 'Clear cached config',
-        'env:cache'     => 'Cache environment variables',
+
+        // State-changing — require operator approval (not read-only)
+        'config:clear'  => 'Clear cached config [requires approval]',
+        'env:cache'     => 'Cache environment variables [requires approval]',
 
         // Scaffold — generate files (safe, no destructive actions)
+        // Every make:* command requires operator approval (see ApprovalPolicy).
         'make:model'     => 'Generate a model class',
         'make:controller' => 'Generate a controller class',
         'make:migration'  => 'Generate a migration file',
@@ -80,7 +89,7 @@ final class ExecuteCli implements ToolInterface
     public function getDescription(): string
     {
         $commands = implode(', ', array_keys(self::WHITELIST));
-        return "Run safe Siro CLI commands via sandbox whitelist. Allowed: {$commands}. Destructive commands require --force. Blocked: tinker, shell.";
+        return "Run Siro CLI commands via whitelist. Allowed: {$commands}. Destructive commands require --force. File-generating (make:*) and state-changing commands require operator approval. Blocked: tinker, shell.";
     }
 
     public function getInputSchema(): array

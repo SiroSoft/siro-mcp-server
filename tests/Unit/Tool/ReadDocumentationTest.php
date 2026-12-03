@@ -88,6 +88,27 @@ final class ReadDocumentationTest extends TestCase
         $this->assertStringNotContainsString('Run php siro migrate', $result);
     }
 
+    public function test_reads_quickstart_from_core_onboarding(): void
+    {
+        $this->createDocFile('vendor/sirosoft/core/ONBOARDING.md', '# Core Onboarding Guide');
+        $result = $this->tool->execute(['topic' => 'quickstart']);
+        $this->assertStringContainsString('Core Onboarding Guide', $result);
+        $this->assertStringNotContainsString('not found', $result);
+    }
+
+    public function test_quickstart_falls_back_to_project_guide(): void
+    {
+        $this->createDocFile('docs/guides/QUICKSTART.md', '# Project Quickstart');
+        $result = $this->tool->execute(['topic' => 'quickstart']);
+        $this->assertStringContainsString('Project Quickstart', $result);
+    }
+
+    public function test_quickstart_not_found_without_onboarding_or_guide(): void
+    {
+        $result = $this->tool->execute(['topic' => 'quickstart']);
+        $this->assertStringContainsString('not found', $result);
+    }
+
     public function test_has_input_schema(): void
     {
         $schema = $this->tool->getInputSchema();

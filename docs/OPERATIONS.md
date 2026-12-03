@@ -18,7 +18,14 @@ State-changing tools:
 - `scaffold_controller`
 - `scaffold_migration`
 - `scaffold_resource`
-- `execute_cli` for `migrate`, `migrate:fresh`, `migrate:rollback`, and `db:seed`
+- `execute_cli` for every `make:*` command (all 20 file-generating commands: `make:model`, `make:controller`, `make:migration`, `make:crud`, `make:service`, `make:repository`, `make:middleware`, `make:request`, `make:rule`, `make:seeder`, `make:factory`, `make:test`, `make:job`, `make:mail`, `make:event`, `make:listener`, `make:observer`, `make:auth`, `make:resource`, `make:openapi`)
+- `execute_cli` for `migrate`, `migrate:fresh`, `migrate:rollback`, and `db:seed` (destructive — also need `force=true`)
+- `execute_cli` for `config:clear` and `env:cache` (state-changing, not read-only)
+- the `siro://app/config` resource (pass `approval_token` on the `resources/read` request)
+
+Read-only tools (`route:list`, `doctor`, `migrate:status`, `read_documentation`, `analyze_project`, …) work without the token. Mutation requests without approval return `Approval required` and do not execute.
+
+Known limitation: the approval token is a bearer token presented in-band by the agent. An agent that already holds the token can self-approve, so the token is a guard against accidental or injected mutation by an agent that does *not* hold it — not a substitute for human confirmation of high-risk operations or for running the server as a low-privilege OS user.
 
 Never put the approval token in source control, prompts, or audit text. Use an environment variable or a secret manager.
 
@@ -67,11 +74,11 @@ Each record includes:
 - `approved`
 - redacted `arguments` and bounded `result`
 
-Secrets are redacted by key and by common `key=value` patterns. Audit files can contain project paths and generated content, so protect the storage directory with normal application permissions.
+Secrets are redacted by secret-name pattern and by common `key=value` patterns. Audit records are retained in full only up to the newest 500 runs; older entries are pruned on write. Audit files can contain project paths and generated content, so protect the storage directory with normal application permissions.
 
 ## Production Topology
 
-Do not expose MCP directly from the public web container. Run it as a separate, operator-controlled process with:
+Do not expose MCP directly from the public web container. `execute_cli` is **not sandboxed**: commands run as the server's OS user with only a command-name whitelist and a 300 s timeout — no chroot, no filesystem or network isolation. Run it as a separate, operator-controlled process with:
 
 - a read-only project mount by default;
 - a separate write-enabled workspace for approved changes;

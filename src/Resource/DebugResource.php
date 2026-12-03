@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SiroSoft\McpServer\Resource;
 
+use SiroSoft\McpServer\Security\SecretRedactor;
+
 /**
  * siro://debug/* resources — debugging and tracing.
  *
@@ -128,7 +130,7 @@ final class DebugResource implements ResourceInterface
             }
         }
 
-        return ['text' => $text];
+        return ['text' => SecretRedactor::redactText($text)];
     }
 
     /**
@@ -171,6 +173,8 @@ final class DebugResource implements ResourceInterface
         $text .= "Last " . count($lines) . " lines:\n\n";
         $text .= implode("\n", $lines);
 
-        return ['text' => $text];
+        // Logs and stack traces can carry credentials (tokens in URLs,
+        // secrets in context dumps) — redact like the audit logger (S4).
+        return ['text' => SecretRedactor::redactText($text)];
     }
 }

@@ -106,4 +106,54 @@ final class PathValidatorTest extends TestCase
             @rmdir($sibling);
         }
     }
+
+    public function test_denies_env_files(): void
+    {
+        foreach (['.env', '.env.local', '.env.production'] as $path) {
+            try {
+                $this->validator->resolve($path);
+                $this->fail("{$path} should be denied");
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('Access denied', $e->getMessage());
+            }
+        }
+    }
+
+    public function test_denies_git_paths(): void
+    {
+        foreach (['.git/config', '.git/hooks/pre-commit'] as $path) {
+            try {
+                $this->validator->resolve($path);
+                $this->fail("{$path} should be denied");
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('Access denied', $e->getMessage());
+            }
+        }
+    }
+
+    public function test_denies_vendor_paths(): void
+    {
+        try {
+            $this->validator->resolve('vendor/sirosoft/core/src/App.php');
+            $this->fail('vendor/ paths should be denied');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Access denied', $e->getMessage());
+        }
+    }
+
+    public function test_denies_nested_env_and_vendor_segments(): void
+    {
+        @mkdir($this->projectRoot . '/src/vendor', 0777, true);
+        foreach (['config/.env', 'app/.git/config'] as $path) {
+            try {
+                $this->validator->resolve($path);
+                $this->fail("{$path} should be denied");
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('Access denied', $e->getMessage());
+            }
+        }
+
+        // vendor/ is only denied as the first segment.
+        $this->assertStringContainsString('file.php', $this->validator->resolve('src/vendor/file.php'));
+    }
 }
