@@ -28,7 +28,7 @@ The server runs over **stdio** and provides:
 composer require sirosoft/mcp-server
 ```
 
-> Requires PHP 8.4.1+ and `sirosoft/core ^1.0.14` (verified against core 1.6.2).
+> Requires PHP 8.4.1+ and `sirosoft/core ^1.6.3` (verified against core 1.6.3; core < 1.6.2 lacks `ONBOARDING.md` for the quickstart docs and the Validator/cast fixes the scaffolds rely on).
 
 ### 2. Start the Server
 

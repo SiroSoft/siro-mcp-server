@@ -110,6 +110,31 @@ PHP);
         $this->assertStringContainsString('TestController', $result['text']);
     }
 
+    public function test_read_middleware_lists_core_and_app_middleware(): void
+    {
+        // sirosoft/core ships middleware at the package root
+        // (vendor/sirosoft/core/Middleware), not under src/ — regression
+        // test for the wrong src/Middleware path that hid all core
+        // middleware from this resource.
+        @mkdir($this->basePath . '/vendor/sirosoft/core/Middleware', 0777, true);
+        file_put_contents(
+            $this->basePath . '/vendor/sirosoft/core/Middleware/AuthMiddleware.php',
+            "<?php\nnamespace Siro\\Core\\Middleware;\nfinal class AuthMiddleware {}\n"
+        );
+        @mkdir($this->basePath . '/app/Middleware', 0777, true);
+        file_put_contents(
+            $this->basePath . '/app/Middleware/CustomMiddleware.php',
+            "<?php\nnamespace App\\Middleware;\nfinal class CustomMiddleware {}\n"
+        );
+
+        $result = $this->resource->readResource('siro://app/middleware');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('--- Core Middleware ---', $result['text']);
+        $this->assertStringContainsString('- AuthMiddleware (core)', $result['text']);
+        $this->assertStringContainsString('--- App Middleware ---', $result['text']);
+        $this->assertStringContainsString('- CustomMiddleware (app)', $result['text']);
+    }
+
     public function test_read_structure_returns_text(): void
     {
         $result = $this->resource->readResource('siro://app/structure');
