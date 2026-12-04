@@ -220,8 +220,11 @@ final class AppResource implements ResourceInterface
     {
         $text = "=== Middleware ===\n\n";
 
-        // Core middleware
-        $coreMw = $this->basePath . '/vendor/sirosoft/core/src/Middleware';
+        // Core middleware. sirosoft/core maps PSR-4 "Siro\Core\" to the
+        // package root (no src/ directory), so middleware classes live in
+        // vendor/sirosoft/core/Middleware — the old src/Middleware path
+        // never existed and the core section silently never rendered.
+        $coreMw = $this->basePath . '/vendor/sirosoft/core/Middleware';
         if (is_dir($coreMw)) {
             $text .= "--- Core Middleware ---\n";
             $files = glob($coreMw . '/*.php');

@@ -1,5 +1,22 @@
 # Changelog — siro-mcp-server
 
+## [Unreleased]
+
+### Dependencies
+- `sirosoft/core` constraint tightened from `^1.0.14` to `^1.6.3` and
+  `composer.lock` refreshed from core v1.6.2 to **v1.6.3**. The old floor
+  allowed core versions the server is not actually compatible with:
+  `ONBOARDING.md` (quickstart docs) only exists since core 1.6.2, and the
+  scaffolds rely on 1.6.2 behaviour fixes (Validator strictness, Model
+  array/object casts, `make:*` traversal rejection). Technical minimum is
+  core 1.6.2; the constraint is set to the dogfooded 1.6.3 patch.
+
+### Fixed
+- `siro://app/middleware` never listed core middleware: `AppResource`
+  looked in `vendor/sirosoft/core/src/Middleware`, but `sirosoft/core`
+  maps PSR-4 to the package root, so the classes live in
+  `vendor/sirosoft/core/Middleware`. Path corrected; regression test added.
+
 ## [0.4.3] - 2026-12-03
 
 ### Fixed
