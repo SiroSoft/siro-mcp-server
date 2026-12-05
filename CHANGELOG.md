@@ -1,6 +1,6 @@
 # Changelog — siro-mcp-server
 
-## [Unreleased]
+## [0.4.4] - 2026-12-05
 
 ### Dependencies
 - `sirosoft/core` constraint tightened from `^1.0.14` to `^1.6.3` and
