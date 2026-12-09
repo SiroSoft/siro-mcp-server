@@ -23,7 +23,7 @@ State-changing tools:
 - `execute_cli` for `config:clear` and `env:cache` (state-changing, not read-only)
 - the `siro://app/config` resource (pass `approval_token` on the `resources/read` request)
 
-Read-only tools (`route:list`, `doctor`, `migrate:status`, `read_documentation`, `analyze_project`, …) work without the token. Mutation requests without approval return `Approval required` and do not execute.
+Read-only tools (`analyze_project`, `read_documentation`, and `execute_cli` for `route:list`, `route:search`, `route:rules`, `migrate:status`, `env:check`, `doctor`, `db:show`, `rate:status`, `trace:list`) work without the token. Note `patch_file` preview (`mode=diff`) is *not* read-only for approval purposes: it requires the token even though it does not apply changes. Mutation requests without approval return `Approval required` and do not execute.
 
 Known limitation: the approval token is a bearer token presented in-band by the agent. An agent that already holds the token can self-approve, so the token is a guard against accidental or injected mutation by an agent that does *not* hold it — not a substitute for human confirmation of high-risk operations or for running the server as a low-privilege OS user.
 
@@ -51,8 +51,8 @@ Read-only tools work without the token. Mutation requests without approval retur
 
 1. Call `analyze_project` with `depth=summary`.
 2. Read the relevant topic with `read_documentation`.
-3. Use `patch_file` with the default `mode=diff` to preview changes.
-4. Review the preview and send `approval_token` only when the change is accepted.
+3. Use `patch_file` with the default `mode=diff` to preview changes (the preview itself requires `approval_token`; it does not apply anything).
+4. Review the preview before applying.
 5. Use `mode=direct` or a scaffold tool.
 6. Run a read-only CLI check such as `route:list`, `doctor`, or `migrate:status`.
 7. Capture the returned `_meta.runId`.
