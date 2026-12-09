@@ -1,0 +1,28 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# PHP source files
+*.php text diff=php
+
+# Config files
+*.neon text
+*.xml text
+*.yml text
+*.yaml text
+*.json text
+
+# Markdown docs
+*.md text
+
+# --- export-ignore: keep Packagist dist lean (runtime only) ---
+# Kept in dist: src/, composer.json, README.md, LICENSE, CHANGELOG.md.
+/tests export-ignore
+/docs export-ignore
+/demo export-ignore
+/.github export-ignore
+/composer.lock export-ignore
+/phpunit.xml.dist export-ignore
+/phpstan.neon export-ignore
+/.editorconfig export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
