@@ -89,13 +89,17 @@ For a shared setup committed with the project (the whole team gets it on
       "command": "php",
       "args": ["siro", "mcp:serve"],
       "env": {
-        "SIRO_MCP_APPROVAL_TOKEN": "your-operator-token"
+        "SIRO_MCP_APPROVAL_TOKEN": "${SIRO_MCP_APPROVAL_TOKEN}"
       }
     }
   }
 }
 ```
 
+> **Never commit a real approval token.** The `${SIRO_MCP_APPROVAL_TOKEN}`
+> placeholder above expands from your shell environment at launch; set the
+> real value there (or in a secret manager), not in `.mcp.json`.
+>
 > Claude Code launches stdio servers with the project directory as the working
 > directory, so `php siro mcp:serve` resolves inside your app with no `cwd`
 > needed. Mutating tools (`write_file`, `patch_file`, scaffolds) require
@@ -138,9 +142,9 @@ The server registers **9 tools** that AI agents can invoke:
 |------|-------------|
 | `analyze_project` | Deep analysis of routes, models, controllers, services, middleware, and architecture |
 | `read_documentation` | Read Siro framework docs by topic (15+ topics available) |
-| `execute_cli` | Run safe CLI commands via command whitelist (40+ allowed commands) |
+| `execute_cli` | Run safe CLI commands via command whitelist (35 allowed commands) |
 | `write_file` | Create or overwrite files with path traversal protection |
-| `patch_file` | Apply surgical diffs to existing files (safe preview mode) |
+| `patch_file` | Apply surgical diffs to existing files (`mode=diff` previews without applying; preview still requires the approval token) |
 | `scaffold_model` | Generate model classes with fillable, casts, and relations |
 | `scaffold_controller` | Generate controller classes with optional CRUD methods |
 | `scaffold_migration` | Generate database migrations with columns, indexes, and foreign keys |
@@ -177,7 +181,7 @@ AI agents can read contextual data via `siro://` URIs:
 | `siro://app/middleware` | Core and app middleware |
 | `siro://app/structure` | Project directory tree |
 | `siro://app/config` | Application configuration |
-| `siro://app/openapi` | OpenAPI specification |
+| `siro://app/openapi` | Pointer to the generated OpenAPI spec (`php siro make:openapi` / `public/openapi.json`); not the spec itself |
 | `siro://debug/traces/latest` | Latest request trace |
 | `siro://debug/errors/latest` | Latest application error |
 | `siro://mcp/runs/latest` | Latest MCP tool execution, including status and duration |
@@ -241,10 +245,14 @@ siro-mcp-server/
 │   ├── Resource/
 │   │   ├── ResourceInterface.php   # Resource contract
 │   │   ├── AppResource.php         # siro://app/*
+│   │   ├── AuditResource.php       # siro://mcp/runs/*
 │   │   ├── DebugResource.php       # siro://debug/*
 │   │   └── DocsResource.php        # siro://docs/*
 │   ├── Security/
-│   │   └── PathValidator.php       # Path traversal protection
+│   │   ├── ApprovalPolicy.php      # Operator approval gate
+│   │   ├── AuditLogger.php         # Redacted JSONL audit trail
+│   │   ├── PathValidator.php       # Path traversal protection
+│   │   └── SecretRedactor.php      # Secret redaction
 │   ├── Tool/
 │   │   ├── ToolInterface.php       # Tool contract
 │   │   ├── AnalyzeProject.php
