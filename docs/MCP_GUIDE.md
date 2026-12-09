@@ -11,7 +11,7 @@
 composer require sirosoft/mcp-server
 ```
 
-> Yêu cầu PHP 8.2+ và `sirosoft/core ^1.0.12`.
+> Yêu cầu PHP 8.4.1+ và `sirosoft/core ^1.6.3`.
 
 ---
 
@@ -138,7 +138,7 @@ Sau khi kết nối, AI agent có thể:
 ### Chạy CLI
 ```
 "Chạy migration"
-→ AI gọi execute_cli với lệnh php siro migrate --force
+→ AI gọi execute_cli với {"command": "migrate", "force": true, "approval_token": "..."}
 ```
 
 ### Danh sách tools đầy đủ
@@ -147,7 +147,7 @@ Sau khi kết nối, AI agent có thể:
 |---|---|---|
 | `analyze_project` | Phân tích toàn bộ project | "Phân tích project này có những gì" |
 | `read_documentation` | Đọc docs SiroPHP | "Cách dùng query builder" |
-| `execute_cli` | Chạy CLI command (whitelist) | "Chạy php siro migrate" |
+| `execute_cli` | Chạy CLI command (whitelist 35 lệnh; `command` là tên lệnh Siro, không kèm `php siro`) | "Chạy migrate" |
 | `write_file` | Ghi file mới | "Tạo file config/mail.php" |
 | `patch_file` | Sửa file có sẵn | "Thêm validate cho field email" |
 | `scaffold_model` | Tạo Model | "Tạo Model Product với fillable name,price" |
@@ -169,7 +169,7 @@ Sau khi kết nối, AI agent có thể:
 | `siro://app/middleware` | Middleware |
 | `siro://app/structure` | Cấu trúc thư mục |
 | `siro://app/config` | Config |
-| `siro://app/openapi` | OpenAPI spec |
+| `siro://app/openapi` | Chỉ dẫn tới OpenAPI spec đã generate (`make:openapi` / `public/openapi.json`), không phải nội dung spec |
 | `siro://debug/traces/latest` | Trace request gần nhất |
 | `siro://debug/errors/latest` | Error gần nhất |
 | `siro://mcp/runs/latest` | Kết quả MCP run gần nhất, status, duration và run ID |
@@ -179,9 +179,9 @@ Sau khi kết nối, AI agent có thể:
 ## 8. Approval, Audit & Security
 
 - **Path traversal**: Mọi file operation đều được check không thoát khỏi project root
-- **CLI whitelist**: Chỉ cho phép ~40 command an toàn
+- **CLI whitelist**: Chỉ cho phép 35 command (9 read-only, 20 `make:*`, `config:clear`/`env:cache`, 4 destructive)
 - **Blocked**: `tinker`, `shell`, `exec`, `eval`, `system`, `passthru`
-- **Approval bắt buộc**: `write_file`, `patch_file`, toàn bộ scaffold và CLI destructive cần operator token
+- **Approval bắt buộc**: `write_file`, `patch_file` (kể cả preview `mode=diff`), toàn bộ scaffold, mọi `make:*`, `config:clear`/`env:cache` và CLI destructive cần operator token; resource `siro://app/config` cũng cần token
 - **Token**: Set `SIRO_MCP_APPROVAL_TOKEN` trong môi trường của process MCP; không ghi token vào prompt hoặc source
 - **Destructive**: `migrate`, `db:seed` cần cả approval token và `force=true`
 - **Audit**: Mỗi tool call được ghi vào `storage/framework/mcp/runs.jsonl`; secret/password/token được redact
@@ -206,11 +206,11 @@ Nếu chưa set token, các thao tác thay đổi state sẽ trả `Approval req
 User: "Thêm tính năng quản lý danh mục (categories)"
 
 AI:
-1. read_documentation("CRUD") → đọc cách tạo CRUD
-2. scaffold_resource("category", "name:string,slug:string,description:text") 
-   → tạo Model + Migration + Controller + Routes
-3. execute_cli("php siro migrate --force")
-   → chạy migration
+1. read_documentation({"topic": "quickstart"}) → đọc cách tạo CRUD
+2. scaffold_resource({"name": "Category", "columns": [{"name": "name", "type": "string"}, {"name": "slug", "type": "string"}, {"name": "description", "type": "text"}], "approval_token": "..."})
+   → tạo Model + Migration + Repository + Service + Controller + Resource + Routes + feature test
+3. execute_cli({"command": "migrate", "force": true, "approval_token": "..."})
+   → chạy migration (lệnh destructive: bắt buộc cả `force=true` và approval token)
 4. Đọc siro://app/routes → kiểm tra routes đã được thêm
 ```
 
@@ -223,8 +223,9 @@ AI:
 1. Đọc siro://debug/errors/latest → xem error message
 2. Đọc file báo lỗi → phân tích nguyên nhân
 3. patch_file → sửa lỗi
-4. execute_cli("php siro api:test POST /api/products")
-   → kiểm tra lại
+4. execute_cli({"command": "route:list"}) và đọc lại siro://debug/errors/latest
+   → kiểm tra lại (lưu ý: MCP chưa có tool chạy test suite — `api:test`/`test`
+     không nằm trong whitelist; chạy test bằng terminal của operator)
 ```
 
 ---
