@@ -55,6 +55,9 @@ final class AppResourceTest extends TestCase
         $this->assertArrayHasKey('siro://app/structure', $resources);
         $this->assertArrayHasKey('siro://app/config', $resources);
         $this->assertArrayHasKey('siro://app/openapi', $resources);
+        // Listed resources must be readable: siro://app/schema was listed
+        // with no readResource handler and returned 'Resource not found'.
+        $this->assertArrayNotHasKey('siro://app/schema', $resources);
     }
 
     public function test_read_unknown_uri_returns_null(): void
