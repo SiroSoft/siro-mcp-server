@@ -1,5 +1,20 @@
 # Changelog — siro-mcp-server
 
+## [0.4.5] - unreleased (awaiting tag decision)
+
+### Fixed
+- `serverInfo.version` and the startup banner reported **0.4.3** on the
+  0.4.4 package; they now report the package version (0.4.5). Same fix
+  as PR #10 (which set 0.4.4) — if #10 merges to main first, cherry-pick
+  it and resolve the version-string conflict keeping 0.4.5; #10 also
+  drops the unreadable `siro://app/schema` listing, which this branch
+  does not yet contain.
+- Docs drift vs code corrected (#9).
+
+### Changed
+- `.gitattributes` export-ignore (#11): Packagist dist no longer ships
+  tests/docs/dev tooling — effective from this release.
+
 ## [0.4.4] - 2026-12-05
 
 ### Dependencies
