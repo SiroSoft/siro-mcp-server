@@ -19,7 +19,6 @@ final class AppResource implements ResourceInterface
 
     private const RESOURCES = [
         'siro://app/routes' => 'Registered API routes',
-        'siro://app/schema' => 'Database schema dump (requires DB connection)',
         'siro://app/models' => 'All models with fillable, casts, and relations',
         'siro://app/controllers' => 'All controllers with actions',
         'siro://app/middleware' => 'All registered middleware classes',
