@@ -1,6 +1,6 @@
 # Changelog — siro-mcp-server
 
-## [0.4.5] - unreleased (awaiting tag decision)
+## [0.4.5] - 2026-12-11
 
 ### Fixed
 - `serverInfo.version` and the startup banner reported **0.4.3** on the
