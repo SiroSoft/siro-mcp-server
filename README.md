@@ -4,6 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![PHP](https://img.shields.io/badge/PHP-8.4.1+-777BB4?logo=php)](composer.json)
+[![SiroSoft/siro-mcp-server MCP server](https://glama.ai/mcp/servers/SiroSoft/siro-mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/SiroSoft/siro-mcp-server)
 
 ---
 
