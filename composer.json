@@ -1,6 +1,17 @@
 {
     "name": "sirosoft/mcp-server",
     "description": "Siro MCP Server — AI Agent context engine for Siro PHP Framework. MCP protocol over stdio.",
+    "keywords": [
+        "php",
+        "mcp",
+        "mcp-server",
+        "model-context-protocol",
+        "ai-agents",
+        "claude",
+        "cursor",
+        "ai-native",
+        "php-framework"
+    ],
     "type": "library",
     "license": "MIT",
     "require": {
