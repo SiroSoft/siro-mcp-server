@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- `sirosoft/core` requirement raised `^1.6.3` → `^1.6.7` and the lock refreshed: 1.6.3 predates the 2026-12-24 security patch, so a fresh MCP install could pull a vulnerable core.
 - `siro://debug/traces/latest` never found real traces: it read the
   flat `storage/framework/traces/*.json` layout, but core's Logger
   writes date/hash-partitioned
