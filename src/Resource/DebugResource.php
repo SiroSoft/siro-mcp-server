@@ -9,12 +9,19 @@ use SiroSoft\McpServer\Security\SecretRedactor;
 /**
  * siro://debug/* resources — debugging and tracing.
  *
- * Reads Siro trace files from storage/framework/traces/.
+ * Reads Siro trace files from the core Logger layout:
+ * storage/logs/traces/YYYY/MM/DD/<hash-prefix>/trace-*.json
+ * (date + hash-prefix partitioned; see siro-core docs/LOGGER.md).
+ * The pre-core flat layout storage/framework/traces/*.json is still
+ * read as a fallback so older apps keep working.
  *
  * @package SiroSoft\McpServer\Resource
  */
 final class DebugResource implements ResourceInterface
 {
+    /** Bytes read from the tail of an error log (it rotates at 50MB). */
+    private const ERROR_TAIL_BYTES = 65536;
+
     private string $basePath;
 
     /** @var array<string, string> */
@@ -35,12 +42,10 @@ final class DebugResource implements ResourceInterface
 
     public function listResources(): array
     {
-        // Check if trace storage exists
-        $traceDir = $this->basePath . '/storage/framework/traces';
-        $hasTraces = is_dir($traceDir);
-
-        if ($hasTraces) {
-            return self::RESOURCES;
+        foreach ($this->traceDirs() as $traceDir) {
+            if (is_dir($traceDir)) {
+                return self::RESOURCES;
+            }
         }
 
         return [
@@ -58,33 +63,95 @@ final class DebugResource implements ResourceInterface
     }
 
     /**
+     * Trace directories in priority order: core Logger layout first,
+     * legacy flat layout second.
+     *
+     * @return list<string>
+     */
+    private function traceDirs(): array
+    {
+        return [
+            $this->basePath . '/storage/logs/traces',
+            $this->basePath . '/storage/framework/traces',
+        ];
+    }
+
+    /**
+     * Newest trace file across all trace directories, or null.
+     *
+     * Core partitions traces by date and hash prefix, so this walks
+     * recursively but keeps only the newest candidate (bounded memory,
+     * same approach as core's findRecentTraceFiles) instead of
+     * materialising and sorting the whole trace tree.
+     */
+    private function newestTraceFile(): ?string
+    {
+        $newest = null;
+        $newestMtime = -1;
+
+        foreach ($this->traceDirs() as $traceDir) {
+            if (!is_dir($traceDir)) {
+                continue;
+            }
+
+            try {
+                $iterator = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($traceDir, \RecursiveDirectoryIterator::SKIP_DOTS)
+                );
+                foreach ($iterator as $entry) {
+                    /** @var \SplFileInfo $entry */
+                    if (!$entry->isFile() || $entry->getExtension() !== 'json') {
+                        continue;
+                    }
+                    $mtime = $entry->getMTime();
+                    if ($mtime === false) {
+                        $mtime = 0;
+                    }
+                    $path = $entry->getPathname();
+                    if ($mtime > $newestMtime || ($mtime === $newestMtime && $newest !== null && $path > $newest)) {
+                        $newest = $path;
+                        $newestMtime = $mtime;
+                    }
+                }
+            } catch (\UnexpectedValueException) {
+                // Unreadable subdirectory: skip it, other partitions may read.
+                continue;
+            }
+        }
+
+        return $newest;
+    }
+
+    /**
      * @return array{text: string}
      */
     private function getLatestTrace(): array
     {
-        $traceDir = $this->basePath . '/storage/framework/traces';
         $text = "=== Latest Request Trace ===\n\n";
 
-        if (!is_dir($traceDir)) {
-            $text .= "No trace directory found. Traces are stored in storage/framework/traces/.\n";
-            $text .= "To enable tracing, ensure APP_ENV=local and tracing is configured.\n";
+        $hasTraceDir = false;
+        foreach ($this->traceDirs() as $traceDir) {
+            if (is_dir($traceDir)) {
+                $hasTraceDir = true;
+                break;
+            }
+        }
+
+        if (!$hasTraceDir) {
+            $text .= "No trace directory found. Traces are stored in storage/logs/traces/.\n";
+            $text .= "To enable tracing, set TRACE_ENABLED=true (production) or APP_DEBUG=true (local).\n";
             return ['text' => $text];
         }
 
-        // Find latest trace file
-        $files = glob($traceDir . '/*.json');
-        if ($files === false || $files === []) {
+        $latest = $this->newestTraceFile();
+        if ($latest === null) {
             $text .= "No trace files found.\n";
             return ['text' => $text];
         }
 
-        // Sort by modification time, newest first
-        usort($files, fn($a, $b) => filemtime($b) - filemtime($a));
-        $latest = $files[0];
-
         $content = file_get_contents($latest);
         if ($content === false) {
-            $text .= "Error reading trace file: {$latest}\n";
+            $text .= "Error reading trace file: " . basename($latest) . "\n";
             return ['text' => $text];
         }
 
@@ -104,29 +171,45 @@ final class DebugResource implements ResourceInterface
             $text .= "Time: unknown\n\n";
         }
 
-        // Format trace data
+        // Format trace data. Core writes status as int and time_ms as
+        // float milliseconds; the legacy flat layout used a string
+        // status and duration in seconds.
         $text .= "--- Request ---\n";
         $text .= "Method: " . (is_string($data['method'] ?? null) ? $data['method'] : 'N/A') . "\n";
         $text .= "Path: " . (is_string($data['path'] ?? null) ? $data['path'] : 'N/A') . "\n";
-        $text .= "Status: " . (is_string($data['status'] ?? null) ? $data['status'] : 'N/A') . "\n";
+        $status = $data['status'] ?? null;
+        $text .= "Status: " . (is_numeric($status) ? (string) (int) $status : 'N/A') . "\n";
 
-        if (isset($data['duration']) && is_numeric($data['duration'])) {
+        if (isset($data['time_ms']) && is_numeric($data['time_ms'])) {
+            $text .= "Duration: " . round(floatval($data['time_ms']), 2) . "ms\n";
+        } elseif (isset($data['duration']) && is_numeric($data['duration'])) {
             $text .= "Duration: " . round(floatval($data['duration']) * 1000, 2) . "ms\n";
         }
 
-        if (isset($data['error']) && is_array($data['error'])) {
-            /** @var array<string, mixed> $error */
-            $error = $data['error'];
+        // Core records failures as exception {class, message}; the
+        // legacy layout used error {message, file, line, trace}.
+        $failure = null;
+        if (isset($data['exception']) && is_array($data['exception'])) {
+            $failure = $data['exception'];
+        } elseif (isset($data['error']) && is_array($data['error'])) {
+            $failure = $data['error'];
+        }
+
+        if ($failure !== null) {
+            /** @var array<string, mixed> $failure */
             $text .= "\n--- Error ---\n";
-            $text .= "Message: " . (is_string($error['message'] ?? null) ? $error['message'] : 'N/A') . "\n";
-            if (isset($error['file'])) {
-                $text .= "File: " . (is_string($error['file']) ? $error['file'] : '') . "\n";
+            if (isset($failure['class']) && is_string($failure['class']) && $failure['class'] !== '') {
+                $text .= "Class: " . $failure['class'] . "\n";
             }
-            if (isset($error['line'])) {
-                $text .= "Line: " . (is_string($error['line']) || is_int($error['line']) ? $error['line'] : '') . "\n";
+            $text .= "Message: " . (is_string($failure['message'] ?? null) ? $failure['message'] : 'N/A') . "\n";
+            if (isset($failure['file']) && is_string($failure['file']) && $failure['file'] !== '') {
+                $text .= "File: " . $failure['file'] . "\n";
             }
-            if (isset($error['trace'])) {
-                $text .= "Stack Trace:\n" . (is_string($error['trace']) ? $error['trace'] : '') . "\n";
+            if (isset($failure['line']) && (is_string($failure['line']) || is_int($failure['line']))) {
+                $text .= "Line: " . $failure['line'] . "\n";
+            }
+            if (isset($failure['trace']) && is_string($failure['trace']) && $failure['trace'] !== '') {
+                $text .= "Stack Trace:\n" . $failure['trace'] . "\n";
             }
         }
 
@@ -146,22 +229,48 @@ final class DebugResource implements ResourceInterface
             return ['text' => $text];
         }
 
-        // Look for error log files
-        $files = glob($logDir . '/*error*');
-        if ($files === false || $files === []) {
-            $files = glob($logDir . '/*.log');
+        // Core Logger layout: cumulative storage/logs/main/error.log
+        // plus month-partitioned storage/logs/daily/YYYY-MM/error-*.log.
+        // The legacy flat storage/logs/*.log layout is the fallback.
+        $candidates = [];
+        $mainError = $logDir . '/main/error.log';
+        if (is_file($mainError)) {
+            $candidates[] = $mainError;
+        }
+        $daily = glob($logDir . '/daily/*/error-*.log');
+        if ($daily !== false) {
+            $candidates = array_merge($candidates, $daily);
+        }
+        if ($candidates === []) {
+            $flat = glob($logDir . '/*error*');
+            if ($flat === false || $flat === []) {
+                $flat = glob($logDir . '/*.log');
+            }
+            if ($flat !== false) {
+                $candidates = array_values(array_filter($flat, 'is_file'));
+            }
         }
 
-        if ($files === false || $files === []) {
+        if ($candidates === []) {
             $text .= "No log files found.\n";
             return ['text' => $text];
         }
 
-        usort($files, fn($a, $b) => filemtime($b) - filemtime($a));
-        $latest = $files[0];
+        $latest = $candidates[0];
+        $latestMtime = -1;
+        foreach ($candidates as $candidate) {
+            $mtime = filemtime($candidate);
+            if ($mtime === false) {
+                $mtime = 0;
+            }
+            if ($mtime > $latestMtime) {
+                $latest = $candidate;
+                $latestMtime = $mtime;
+            }
+        }
 
-        $content = file_get_contents($latest);
-        if ($content === false) {
+        $content = $this->readTail($latest, self::ERROR_TAIL_BYTES);
+        if ($content === null) {
             $text .= "Error reading log file.\n";
             return ['text' => $text];
         }
@@ -176,5 +285,30 @@ final class DebugResource implements ResourceInterface
         // Logs and stack traces can carry credentials (tokens in URLs,
         // secrets in context dumps) — redact like the audit logger (S4).
         return ['text' => SecretRedactor::redactText($text)];
+    }
+
+    /**
+     * Read at most the last $bytes of a file, or null on failure.
+     * Error logs rotate at 50MB; never load one whole for 50 lines.
+     */
+    private function readTail(string $path, int $bytes): ?string
+    {
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            return null;
+        }
+
+        try {
+            $size = filesize($path);
+            if ($size !== false && $size > $bytes) {
+                if (fseek($handle, $size - $bytes) !== 0) {
+                    return null;
+                }
+            }
+            $content = stream_get_contents($handle);
+            return $content === false ? null : $content;
+        } finally {
+            fclose($handle);
+        }
     }
 }

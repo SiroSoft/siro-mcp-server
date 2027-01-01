@@ -136,4 +136,102 @@ final class DebugResourceTest extends TestCase
         $this->assertStringNotContainsString('sk-trace-secret', $result['text']);
         $this->assertStringNotContainsString('hunter2', $result['text']);
     }
+
+    public function test_lists_traces_when_core_trace_dir_exists(): void
+    {
+        @mkdir($this->basePath . '/storage/logs/traces', 0777, true);
+        $resources = $this->resource->listResources();
+        $this->assertArrayHasKey('siro://debug/traces/latest', $resources);
+    }
+
+    public function test_read_latest_trace_from_core_partitioned_layout(): void
+    {
+        // Core Logger layout: storage/logs/traces/YYYY/MM/DD/<hash>/trace-*.json
+        // with int status and time_ms (siro-core docs/LOGGER.md).
+        $olderDir = $this->basePath . '/storage/logs/traces/2026/12/31/ab';
+        $newerDir = $this->basePath . '/storage/logs/traces/2027/01/01/cd';
+        @mkdir($olderDir, 0777, true);
+        @mkdir($newerDir, 0777, true);
+
+        $older = $olderDir . '/trace-old.json';
+        file_put_contents($older, json_encode([
+            'method' => 'GET',
+            'path' => '/api/old',
+            'status' => 200,
+            'time_ms' => 12.5,
+        ]));
+        touch($older, time() - 3600);
+
+        $newer = $newerDir . '/trace-new.json';
+        file_put_contents($newer, json_encode([
+            'method' => 'POST',
+            'path' => '/api/orders',
+            'status' => 201,
+            'time_ms' => 45.32,
+        ]));
+        touch($newer, time());
+
+        $result = $this->resource->readResource('siro://debug/traces/latest');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('trace-new.json', $result['text']);
+        $this->assertStringContainsString('POST', $result['text']);
+        $this->assertStringContainsString('/api/orders', $result['text']);
+        $this->assertStringContainsString('Status: 201', $result['text']);
+        $this->assertStringContainsString('Duration: 45.32ms', $result['text']);
+        $this->assertStringNotContainsString('/api/old', $result['text']);
+    }
+
+    public function test_read_latest_trace_core_exception_is_shown_and_redacted(): void
+    {
+        $traceDir = $this->basePath . '/storage/logs/traces/2027/01/01/ef';
+        @mkdir($traceDir, 0777, true);
+        file_put_contents($traceDir . '/trace-err.json', json_encode([
+            'method' => 'GET',
+            'path' => '/api/fail?token=tok-core-secret',
+            'status' => 500,
+            'time_ms' => 3.1,
+            'exception' => [
+                'class' => 'RuntimeException',
+                'message' => 'DB password=hunter2 failed',
+            ],
+        ]));
+
+        $result = $this->resource->readResource('siro://debug/traces/latest');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('RuntimeException', $result['text']);
+        $this->assertStringNotContainsString('tok-core-secret', $result['text']);
+        $this->assertStringNotContainsString('hunter2', $result['text']);
+    }
+
+    public function test_read_latest_error_from_core_main_layout(): void
+    {
+        $logDir = $this->basePath . '/storage/logs/main';
+        @mkdir($logDir, 0777, true);
+        file_put_contents($logDir . '/error.log', "[2027-01-01] ERROR: main layout broke\n");
+
+        $result = $this->resource->readResource('siro://debug/errors/latest');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('main layout broke', $result['text']);
+    }
+
+    public function test_read_latest_error_prefers_newest_daily_over_main(): void
+    {
+        $mainDir = $this->basePath . '/storage/logs/main';
+        $dailyDir = $this->basePath . '/storage/logs/daily/2027-01';
+        @mkdir($mainDir, 0777, true);
+        @mkdir($dailyDir, 0777, true);
+
+        $main = $mainDir . '/error.log';
+        file_put_contents($main, "[2026-12-31] ERROR: older main error\n");
+        touch($main, time() - 3600);
+
+        $daily = $dailyDir . '/error-2027-01-01.log';
+        file_put_contents($daily, "[2027-01-01] ERROR: newer daily error\n");
+        touch($daily, time());
+
+        $result = $this->resource->readResource('siro://debug/errors/latest');
+        $this->assertNotNull($result);
+        $this->assertStringContainsString('newer daily error', $result['text']);
+        $this->assertStringNotContainsString('older main error', $result['text']);
+    }
 }

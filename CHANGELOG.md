@@ -1,5 +1,21 @@
 # Changelog — siro-mcp-server
 
+## [Unreleased]
+
+### Fixed
+- `siro://debug/traces/latest` never found real traces: it read the
+  flat `storage/framework/traces/*.json` layout, but core's Logger
+  writes date/hash-partitioned
+  `storage/logs/traces/YYYY/MM/DD/<hash>/trace-*.json` with an int
+  `status`, `time_ms`, and `exception {class, message}`. The resource
+  now reads the core layout (bounded-memory newest-file scan, secrets
+  still redacted) and keeps the legacy flat layout as a fallback.
+- `siro://debug/errors/latest` likewise missed core's
+  `storage/logs/main/error.log` and month-partitioned
+  `storage/logs/daily/YYYY-MM/error-*.log`; it now reads both (newest
+  wins, legacy flat logs as fallback) and reads only the file tail
+  instead of loading a whole rotated log.
+
 ## [0.4.5] - 2026-12-11
 
 ### Fixed
