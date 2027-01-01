@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.6] - 2027-01-01
+
 ### Fixed
 - `sirosoft/core` requirement raised `^1.6.3` → `^1.6.7` and the lock refreshed: 1.6.3 predates the 2026-12-24 security patch, so a fresh MCP install could pull a vulnerable core.
 - `siro://debug/traces/latest` never found real traces: it read the
@@ -16,6 +18,13 @@
   `storage/logs/daily/YYYY-MM/error-*.log`; it now reads both (newest
   wins, legacy flat logs as fallback) and reads only the file tail
   instead of loading a whole rotated log.
+
+### Changed
+- `serverInfo.version` and the startup banner now report 0.4.6.
+- Public contact metadata synced: `support.email` is
+  `founder@sirophp.com` (with issues/source links) and Packagist
+  keywords added for discoverability.
+- Dependabot added (Composer + GitHub Actions, weekly).
 
 ## [0.4.5] - 2026-12-11
 
